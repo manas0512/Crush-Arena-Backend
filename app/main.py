@@ -33,11 +33,10 @@ app.include_router(websocket_router)
 
 @app.on_event("startup")
 async def create_dev_tables() -> None:
-    if settings.environment != "development":
-        return
     async with engine.begin() as connection:
-        await connection.execute(text("DROP TABLE IF EXISTS battle_pass_progress"))
-        await connection.execute(text("DROP TABLE IF EXISTS battle_pass"))
+        if settings.environment == "development":
+            await connection.execute(text("DROP TABLE IF EXISTS battle_pass_progress"))
+            await connection.execute(text("DROP TABLE IF EXISTS battle_pass"))
         await connection.run_sync(metadata.create_all)
         if settings.sqlalchemy_database_url.startswith("sqlite"):
             columns = await connection.execute(text("PRAGMA table_info(rankings)"))
