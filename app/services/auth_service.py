@@ -1,4 +1,5 @@
 import re
+import logging
 from dataclasses import dataclass
 from datetime import timedelta
 from secrets import token_urlsafe
@@ -20,6 +21,8 @@ from app.repositories.token_repository import RefreshTokenRepository
 from app.repositories.user_repository import UserRepository
 from app.services.email_service import EmailService
 from app.utils.security import hash_token
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -152,7 +155,14 @@ class AuthService:
         )
         await self.session.commit()
         reset_url = f"{self.settings.frontend_url.rstrip('/')}/reset-password?token={token}"
-        await EmailService().send_password_reset(user.email, reset_url)
+        try:
+            await EmailService().send_password_reset(user.email, reset_url)
+        except Exception as exc:
+            logger.exception("Password reset email failed")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Could not send reset email. Please try again later.",
+            ) from exc
 
     async def reset_password(self, token: str, password: str) -> None:
         result = await self.session.exec(
