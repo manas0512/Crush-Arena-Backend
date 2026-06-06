@@ -1,0 +1,52 @@
+from functools import lru_cache
+from urllib.parse import unquote
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
+
+
+class Settings(BaseSettings):
+    app_name: str = "CrushArena API"
+    environment: str = "development"
+    database_url: str = Field(default="postgresql+asyncpg://user:password@localhost:5432/crusharena")
+    jwt_secret: str = Field(default="change-me")
+    jwt_algorithm: str = "HS256"
+    access_token_expire_minutes: int = 15
+    refresh_token_expire_days: int = 30
+    cors_origins: str = "http://localhost:5173"
+    google_client_id: str = ""
+    google_client_secret: str = ""
+
+    model_config = SettingsConfigDict(env_file=(".env", "backend/.env"), env_file_encoding="utf-8")
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def sqlalchemy_database_url(self) -> str:
+        url = self.database_url
+        if url.startswith("postgres://"):
+            url = url.replace("postgres://", "postgresql://", 1)
+        if url.startswith("postgresql://"):
+            url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
+        if not url.startswith("postgresql+asyncpg://"):
+            return url
+
+        parsed_url = make_url(url)
+        if parsed_url.database:
+            parsed_url = parsed_url.set(database=unquote(parsed_url.database))
+        query = dict(parsed_url.query)
+        sslmode = query.pop("sslmode", None)
+        query.pop("channel_binding", None)
+        if sslmode == "require" and "ssl" not in query:
+            query["ssl"] = "require"
+        if parsed_url.host and "-pooler." in parsed_url.host:
+            query.setdefault("prepared_statement_cache_size", "0")
+        return parsed_url.set(query=query).render_as_string(hide_password=False)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

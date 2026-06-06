@@ -1,0 +1,2 @@
+"""CrushArena backend application."""
+
