@@ -1,18 +1,25 @@
 import re
 from dataclasses import dataclass
+from datetime import timedelta
+from secrets import token_urlsafe
 from uuid import uuid4
 
 from fastapi import HTTPException, status
+from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.auth.jwt import create_access_token, create_refresh_token
 from app.auth.jwt import decode_token
 from app.auth.oauth import OAuthProfile
 from app.auth.password import hash_password, verify_password
+from app.config import get_settings
 from app.models.ranking import PlayerStats, Ranking
-from app.models.user import User
+from app.models.common import utc_now
+from app.models.user import PasswordResetToken, User
 from app.repositories.token_repository import RefreshTokenRepository
 from app.repositories.user_repository import UserRepository
+from app.services.email_service import EmailService
+from app.utils.security import hash_token
 
 
 @dataclass(frozen=True)
@@ -27,6 +34,7 @@ class AuthService:
         self.session = session
         self.users = UserRepository(session)
         self.tokens = RefreshTokenRepository(session)
+        self.settings = get_settings()
 
     async def signup(self, email: str, username: str, password: str) -> tuple[User, TokenPair]:
         normalized_email = email.lower().strip()
@@ -128,6 +136,47 @@ class AuthService:
         tokens = await self._tokens(user)
         await self.session.commit()
         return tokens
+
+    async def request_password_reset(self, email: str) -> None:
+        user = await self.users.get_by_email(email.lower().strip())
+        if user is None or user.password_hash is None or not user.is_active:
+            return
+
+        token = token_urlsafe(24)
+        self.session.add(
+            PasswordResetToken(
+                user_id=user.id,
+                token_hash=hash_token(token),
+                expires_at=utc_now() + timedelta(minutes=30),
+            )
+        )
+        await self.session.commit()
+        reset_url = f"{self.settings.frontend_url.rstrip('/')}/reset-password?token={token}"
+        await EmailService().send_password_reset(user.email, reset_url)
+
+    async def reset_password(self, token: str, password: str) -> None:
+        result = await self.session.exec(
+            select(PasswordResetToken).where(
+                PasswordResetToken.token_hash == hash_token(token.strip()),
+                PasswordResetToken.used_at.is_(None),
+                PasswordResetToken.expires_at > utc_now(),
+            )
+        )
+        reset_record = result.first()
+        if reset_record is None:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired reset link")
+
+        user = await self.users.get_by_id(reset_record.user_id)
+        if user is None or not user.is_active:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired reset link")
+        if user.password_hash is None:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Use Google login for this account")
+
+        user.password_hash = hash_password(password)
+        reset_record.used_at = utc_now()
+        self.session.add(user)
+        self.session.add(reset_record)
+        await self.session.commit()
 
     async def _unique_username(self, preferred: str) -> str:
         base = re.sub(r"[^a-zA-Z0-9_]", "", preferred)[:24] or "Player"

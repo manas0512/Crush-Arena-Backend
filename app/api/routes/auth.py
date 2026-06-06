@@ -34,6 +34,15 @@ class RefreshRequest(BaseModel):
     refresh_token: str
 
 
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str
+    password: str = Field(min_length=8, max_length=128)
+
+
 class GoogleOAuthRequest(BaseModel):
     id_token: str
 
@@ -70,3 +79,21 @@ async def google_oauth(
 async def refresh(payload: RefreshRequest, session: Annotated[AsyncSession, Depends(get_session)]) -> dict[str, str]:
     tokens = await AuthService(session).refresh(payload.refresh_token)
     return tokens.__dict__
+
+
+@router.post("/forgot-password")
+async def forgot_password(
+    payload: ForgotPasswordRequest,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> dict[str, str]:
+    await AuthService(session).request_password_reset(payload.email)
+    return {"status": "ok"}
+
+
+@router.post("/reset-password")
+async def reset_password(
+    payload: ResetPasswordRequest,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> dict[str, str]:
+    await AuthService(session).reset_password(payload.token, payload.password)
+    return {"status": "ok"}

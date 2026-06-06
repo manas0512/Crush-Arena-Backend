@@ -15,8 +15,16 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 30
     cors_origins: str = "http://localhost:5173"
+    frontend_url: str = "http://localhost:5173"
     google_client_id: str = ""
     google_client_secret: str = ""
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = ""
+    smtp_from_name: str = "CrushArena"
+    smtp_use_tls: bool = True
 
     model_config = SettingsConfigDict(env_file=(".env", "backend/.env"), env_file_encoding="utf-8")
 

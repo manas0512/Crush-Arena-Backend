@@ -7,6 +7,6 @@ from app.models.inventory import InventoryItem  # noqa: F401
 from app.models.match import Match, MatchHistory  # noqa: F401
 from app.models.ranking import PlayerStats, Ranking  # noqa: F401
 from app.models.reward import Reward  # noqa: F401
-from app.models.user import RefreshToken, User  # noqa: F401
+from app.models.user import PasswordResetToken, RefreshToken, User  # noqa: F401
 
 metadata = SQLModel.metadata

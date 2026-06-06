@@ -21,6 +21,12 @@ def create_refresh_token(user_id: UUID) -> str:
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 
+def create_password_reset_token(user_id: UUID) -> str:
+    expires_at = datetime.now(UTC) + timedelta(minutes=30)
+    payload = {"sub": str(user_id), "type": "password_reset", "exp": expires_at, "jti": uuid4().hex}
+    return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+
+
 def decode_token(token: str, expected_type: str = "access") -> UUID:
     try:
         payload = jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])

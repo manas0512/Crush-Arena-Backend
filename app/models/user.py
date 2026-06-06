@@ -32,6 +32,16 @@ class RefreshToken(UUIDMixin, table=True):
     created_at: datetime = Field(default_factory=utc_now, nullable=False)
 
 
+class PasswordResetToken(UUIDMixin, table=True):
+    __tablename__ = "password_reset_tokens"
+
+    user_id: UUID = Field(foreign_key="users.id", index=True)
+    token_hash: str = Field(nullable=False, index=True)
+    expires_at: datetime = Field(nullable=False)
+    used_at: datetime | None = None
+    created_at: datetime = Field(default_factory=utc_now, nullable=False)
+
+
 class UserPublic(SQLModel):
     id: UUID
     email: str
