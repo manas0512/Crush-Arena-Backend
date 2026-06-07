@@ -66,7 +66,7 @@ class EmailService:
             smtp.send_message(message)
 
     async def _send_gmail_api_email(self, to_email: str, subject: str, body: str, html_body: str | None) -> None:
-        from_email = self.settings.gmail_from_email or self.settings.smtp_from_email
+        from_email = (self.settings.gmail_from_email or self.settings.smtp_from_email).strip()
         if not from_email:
             logger.warning("Gmail API is configured without a sender address. Email to %s was not sent.", to_email)
             return
@@ -93,17 +93,22 @@ class EmailService:
         response.raise_for_status()
 
     async def _get_gmail_access_token(self) -> str:
+        client_id = self.settings.gmail_client_id.strip()
+        client_secret = self.settings.gmail_client_secret.strip()
+        refresh_token = self.settings.gmail_refresh_token.strip()
         async with httpx.AsyncClient(timeout=15) as client:
             response = await client.post(
                 "https://oauth2.googleapis.com/token",
                 data={
-                    "client_id": self.settings.gmail_client_id,
-                    "client_secret": self.settings.gmail_client_secret,
-                    "refresh_token": self.settings.gmail_refresh_token,
+                    "client_id": client_id,
+                    "client_secret": client_secret,
+                    "refresh_token": refresh_token,
                     "grant_type": "refresh_token",
                 },
             )
-        response.raise_for_status()
+        if response.is_error:
+            logger.error("Gmail token refresh failed: %s", response.text)
+            response.raise_for_status()
         access_token = response.json().get("access_token")
         if not access_token:
             raise RuntimeError("Gmail API did not return an access token")
