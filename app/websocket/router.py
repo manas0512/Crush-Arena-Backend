@@ -49,6 +49,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
     except WebSocketDisconnect:
         connection_manager.disconnect(user_id, websocket)
         if not connection_manager.is_online(user_id):
+            matchmaking_service.cancel(user_id)
             await _notify_player_left(user_id)
 
 

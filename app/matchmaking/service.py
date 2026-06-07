@@ -11,6 +11,7 @@ class MatchmakingService:
     def join_random_queue(self, user_id: UUID, mode: str = "ranked") -> Room | None:
         if mode not in MATCHMAKING_MODES:
             raise ValueError("Unsupported matchmaking mode")
+        matchmaking_queue.cancel(user_id, mode)
         opponent_id = matchmaking_queue.join(user_id, mode)
         if opponent_id is None:
             return None
