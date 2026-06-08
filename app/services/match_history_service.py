@@ -32,12 +32,14 @@ class MatchHistoryService:
         )
 
     async def record_finished(self, room: Room, winner_id: UUID) -> None:
+        has_bot_opponent = BOT_USER_ID in {room.player_one_id, room.player_two_id}
+        bot_human_id = room.player_one_id if room.player_two_id == BOT_USER_ID else room.player_two_id
         match = await self.session.get(Match, room.match_id)
         if match is None:
             match = Match(
                 id=room.match_id,
-                player_one_id=room.player_one_id,
-                player_two_id=room.player_two_id,
+                player_one_id=bot_human_id if has_bot_opponent else room.player_one_id,
+                player_two_id=None if has_bot_opponent else room.player_two_id,
                 status="active",
                 mode=room.mode,
                 started_at=room.created_at.replace(tzinfo=None),
@@ -45,9 +47,9 @@ class MatchHistoryService:
             self.session.add(match)
 
         match.status = "finished"
-        match.winner_id = winner_id
+        match.winner_id = None if winner_id == BOT_USER_ID else winner_id
         match.ended_at = datetime.now(UTC).replace(tzinfo=None)
-        match.final_state_json = room.state.model_dump(mode="json")
+        match.final_state_json = room.snapshot() if has_bot_opponent else room.state.model_dump(mode="json")
         self.session.add(match)
 
         human_player_ids = [player_id for player_id in [room.player_one_id, room.player_two_id] if player_id != BOT_USER_ID]
@@ -145,6 +147,7 @@ class MatchHistoryService:
         for match in matches:
             opponent_id = match.player_two_id if match.player_one_id == user_id else match.player_one_id
             opponent = users_by_id.get(opponent_id) if opponent_id else None
+            bot_profile = self._bot_profile_from_match(match)
             history = history_by_match_id.get(match.id)
             result_label = self._result_label(match, history, user_id)
             items.append(
@@ -160,11 +163,16 @@ class MatchHistoryService:
                         "username": opponent.username,
                     }
                     if opponent
+                    else {
+                        "id": str(BOT_USER_ID),
+                        "username": bot_profile.get("username", "Opponent"),
+                    }
+                    if bot_profile
                     else None,
                     "started_at": match.started_at.isoformat() if match.started_at else None,
                     "ended_at": match.ended_at.isoformat() if match.ended_at else None,
-                    "turns_taken": history.turns_taken if history else 0,
-                    "damage_dealt": history.damage_dealt if history else 0,
+                    "turns_taken": history.turns_taken if history else self._turns_from_match(match),
+                    "damage_dealt": history.damage_dealt if history else self._damage_from_match(match, user_id),
                 }
             )
         return items
@@ -223,6 +231,11 @@ class MatchHistoryService:
     def _result_label(self, match: Match, history: MatchHistory | None, user_id: UUID) -> str:
         if history is not None:
             return history.result
+        if self._bot_profile_from_match(match):
+            if match.winner_id == user_id:
+                return "win"
+            if match.status == "finished":
+                return "loss"
         if match.status == "cancelled":
             return "cancelled"
         if match.winner_id == user_id:
@@ -232,3 +245,43 @@ class MatchHistoryService:
         if match.status == "active":
             return "cancelled"
         return "pending"
+
+    def _bot_profile_from_match(self, match: Match) -> dict | None:
+        data = match.final_state_json
+        if not isinstance(data, dict):
+            return None
+        profiles = data.get("playerProfiles")
+        if not isinstance(profiles, dict):
+            return None
+        profile = profiles.get(str(BOT_USER_ID))
+        return profile if isinstance(profile, dict) else None
+
+    def _state_from_match(self, match: Match) -> dict | None:
+        data = match.final_state_json
+        if not isinstance(data, dict):
+            return None
+        state = data.get("state")
+        if isinstance(state, dict):
+            return state
+        return data
+
+    def _turns_from_match(self, match: Match) -> int:
+        state = self._state_from_match(match)
+        if not state:
+            return 0
+        turn_number = state.get("turn_number")
+        return int(turn_number) if isinstance(turn_number, int) else 0
+
+    def _damage_from_match(self, match: Match, user_id: UUID) -> int:
+        state = self._state_from_match(match)
+        if not state:
+            return 0
+        players = state.get("players")
+        if not isinstance(players, dict):
+            return 0
+        bot_state = players.get(str(BOT_USER_ID))
+        if isinstance(bot_state, dict):
+            max_hp = int(bot_state.get("max_hp", 100))
+            hp = int(bot_state.get("hp", max_hp))
+            return max(0, max_hp - hp)
+        return 0

@@ -1,5 +1,6 @@
 import logging
 import asyncio
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -9,13 +10,33 @@ from app.auth.jwt import decode_token
 from app.game_engine.bot import BOT_USER_ID, calculate_bot_move
 from app.game_engine.state import Cell
 from app.matchmaking.room_manager import room_manager
-from app.matchmaking.service import matchmaking_service
+from app.matchmaking.service import (
+    AUTO_BOT_MATCHMAKING_ENABLED,
+    AUTO_BOT_MATCHMAKING_WAIT_SECONDS,
+    matchmaking_service,
+)
 from app.websocket.events import EventType
 from app.websocket.manager import connection_manager
 from app.websocket.protocol import ClientEvent, event
 
 router = APIRouter()
 logger = logging.getLogger("uvicorn.error")
+ROUND_TRANSITION_SECONDS = 10.0
+
+MATCHMAKING_BOT_NAMES = (
+    "AstraNova",
+    "CrystalRider",
+    "ManaVex",
+    "PearlKnight",
+    "RuneSpark",
+    "SkyBlazer",
+    "GemFury",
+    "NovaPulse",
+    "PrismAce",
+    "LunaStrike",
+    "ArcaneMax",
+    "FrostByte",
+)
 
 
 @router.websocket("/ws")
@@ -54,12 +75,28 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
 
 
 async def _handle_event(user_id: UUID, message: ClientEvent) -> None:
+    if message.type == EventType.NETWORK_PING:
+        await connection_manager.send_user(
+            user_id,
+            event(
+                EventType.NETWORK_PONG,
+                {
+                    "clientSentAt": message.payload.get("clientSentAt"),
+                    "serverSentAt": datetime.now(UTC).isoformat(),
+                },
+            ),
+        )
+        return
+
     if message.type == EventType.MATCHMAKING_JOIN:
         mode = _matchmaking_mode_from_payload(message.payload)
         room = matchmaking_service.join_random_queue(user_id, mode)
         if room is None:
             logger.info("matchmaking queued user_id=%s mode=%s", user_id, mode)
             await connection_manager.send_user(user_id, event("matchmaking.queued", {"mode": mode}))
+            if AUTO_BOT_MATCHMAKING_ENABLED:
+                queued_at = matchmaking_service.queued_at(user_id, mode)
+                asyncio.create_task(_start_matchmaking_bot_after_wait(user_id, mode, queued_at))
             return
         logger.info("matchmaking found match_id=%s mode=%s players=%s", room.match_id, mode, room.participant_ids)
         await _record_match_started(room, mode=mode)
@@ -180,6 +217,9 @@ async def _notify_player_left(user_id: UUID, match_id: UUID | None = None) -> No
 
 
 async def _record_match_cancelled(room, cancelled_by: UUID) -> None:
+    if BOT_USER_ID in {room.player_one_id, room.player_two_id}:
+        return
+
     from app.db.session import engine
     from sqlmodel.ext.asyncio.session import AsyncSession
     from app.services.match_history_service import MatchHistoryService
@@ -254,7 +294,74 @@ async def _broadcast_resolution(room, steps, request_id: str | None) -> None:
                     await session.commit()
 
     if room.state.status == "active" and room.state.active_player_id == BOT_USER_ID:
-        asyncio.create_task(_execute_bot_turn(room))
+        bot_delay = ROUND_TRANSITION_SECONDS if _has_round_transition(steps) else 2.0
+        asyncio.create_task(_execute_bot_turn(room, delay_seconds=bot_delay))
+
+
+async def _start_matchmaking_bot_after_wait(user_id: UUID, mode: str, queued_at: datetime | None) -> None:
+    await asyncio.sleep(AUTO_BOT_MATCHMAKING_WAIT_SECONDS)
+    try:
+        if not connection_manager.is_online(user_id):
+            matchmaking_service.cancel(user_id, mode)
+            return
+        if not matchmaking_service.pop_waiting_user(user_id, mode, queued_at):
+            return
+
+        room = matchmaking_service.start_matchmaking_bot_match(user_id, mode)
+        await _attach_timeout_bot_profiles(room, user_id)
+        logger.info("matchmaking timeout bot match started match_id=%s mode=%s user_id=%s", room.match_id, mode, user_id)
+        await connection_manager.send_user(
+            user_id,
+            event(EventType.MATCHMAKING_FOUND, {"matchId": str(room.match_id), "mode": mode, "botMatch": True}),
+        )
+        await connection_manager.send_user(
+            user_id,
+            event(EventType.MATCH_SNAPSHOT, room.snapshot(), room.match_id, room.state.state_version),
+        )
+    except Exception:
+        logger.exception("failed to start matchmaking timeout bot user_id=%s mode=%s", user_id, mode)
+
+
+async def _attach_timeout_bot_profiles(room, user_id: UUID) -> None:
+    from app.db.session import engine
+    from sqlmodel.ext.asyncio.session import AsyncSession
+    from app.repositories.ranking_repository import RankingRepository
+    from app.repositories.user_repository import UserRepository
+    from app.services.player_progression_service import rank_for_rating
+    from app.utils.player_uid import build_player_uid
+
+    async with AsyncSession(engine) as session:
+        user = await UserRepository(session).get_by_id(user_id)
+        ranking = await RankingRepository(session).get_by_user_id(user_id)
+        room.player_profiles = {}
+        if user:
+            room.player_profiles[str(user.id)] = {
+                "id": str(user.id),
+                "uid": build_player_uid(user.id),
+                "username": user.username,
+                "avatarUrl": user.avatar_url,
+                "level": ranking.level if ranking else 1,
+                "xp": ranking.xp if ranking else 0,
+                "rating": ranking.rating if ranking else 0,
+                "rankLabel": str(rank_for_rating(ranking.rating if ranking else 0)["label"]),
+            }
+
+    room.player_profiles[str(BOT_USER_ID)] = {
+        "id": str(BOT_USER_ID),
+        "uid": f"BOT-{str(room.match_id)[:8].upper()}",
+        "username": _matchmaking_bot_name(room.match_id),
+        "avatarUrl": None,
+        "level": 1,
+        "xp": 0,
+        "rating": 0,
+        "rankLabel": "Pearl I",
+    }
+
+
+def _matchmaking_bot_name(match_id: UUID) -> str:
+    index = match_id.int % len(MATCHMAKING_BOT_NAMES)
+    suffix = str(match_id).split("-")[0][:3].upper()
+    return f"{MATCHMAKING_BOT_NAMES[index]}{suffix}"
 
 
 async def _record_player_progression(room, steps) -> list[dict] | None:
@@ -271,7 +378,7 @@ async def _record_player_progression(room, steps) -> list[dict] | None:
     if winner_id is None:
         return None
 
-    should_award_ranked_points = room.mode == "ranked" and len(human_player_ids) == 2
+    should_award_ranked_points = room.mode == "ranked" and len(human_player_ids) >= 1
     async with AsyncSession(engine) as session:
         progression_results = await PlayerProgressionService(session).record_match_result(
             human_player_ids,
@@ -341,8 +448,14 @@ def _winner_id_from_room(room) -> UUID | None:
             return UUID(str(player_id))
     return None
 
-async def _execute_bot_turn(room) -> None:
-    await asyncio.sleep(2.0)  # Wait for animations
+def _has_round_transition(steps) -> bool:
+    has_round_end = any(step.type == "round_ended" for step in steps)
+    has_match_end = any(step.type == "match_ended" for step in steps)
+    return has_round_end and not has_match_end
+
+
+async def _execute_bot_turn(room, delay_seconds: float = 2.0) -> None:
+    await asyncio.sleep(delay_seconds)
     if room.state.status != "active" or room.state.active_player_id != BOT_USER_ID:
         return
         

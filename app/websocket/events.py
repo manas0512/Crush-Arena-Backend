@@ -13,6 +13,8 @@ class EventType(StrEnum):
     MATCH_RECONNECT = "match.reconnect"
     MATCH_LEAVE = "match.leave"
     MATCH_PLAYER_LEFT = "match.player.left"
+    NETWORK_PING = "network.ping"
+    NETWORK_PONG = "network.pong"
     ERROR_VALIDATION = "error.validation"
     ERROR_AUTH = "error.auth"
     ERROR_ROOM = "error.room"
