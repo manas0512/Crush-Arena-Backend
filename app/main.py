@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
-from app.api.routes import auth, friends, health, leaderboard, matches, users
+from app.api.routes import auth, friends, health, leaderboard, matches, rewards, users
 from app.api import campaign
 from app.config import get_settings
 from app.db.base import metadata
@@ -27,6 +27,7 @@ app.include_router(users.router, prefix="/api/users", tags=["users"])
 app.include_router(friends.router, prefix="/api/friends", tags=["friends"])
 app.include_router(leaderboard.router, prefix="/api/leaderboard", tags=["leaderboard"])
 app.include_router(matches.router, prefix="/api/matches", tags=["matches"])
+app.include_router(rewards.router, prefix="/api/rewards", tags=["rewards"])
 app.include_router(campaign.router)
 app.include_router(websocket_router)
 
