@@ -37,6 +37,12 @@ class Settings(BaseSettings):
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
 
     @property
+    def cors_origin_regex(self) -> str | None:
+        if "*" in self.cors_origin_list:
+            return r".*"
+        return None
+
+    @property
     def sqlalchemy_database_url(self) -> str:
         url = self.database_url
         if url.startswith("postgres://"):

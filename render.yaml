@@ -10,6 +10,6 @@ services:
       - key: ENVIRONMENT
         value: production
       - key: CORS_ORIGINS
-        value: capacitor://localhost,http://localhost,https://localhost
+        value: "*"
       - key: JWT_SECRET
         generateValue: true
