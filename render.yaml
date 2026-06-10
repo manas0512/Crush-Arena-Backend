@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: crush-arena-backend
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: CORS_ORIGINS
+        value: capacitor://localhost,http://localhost,https://localhost
+      - key: JWT_SECRET
+        generateValue: true
