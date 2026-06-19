@@ -2,10 +2,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
+from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.auth.dependencies import get_current_user
 from app.db.session import get_session
+from app.models.ranking import PlayerStats
 from app.models.user import User, UserPublic
 from app.repositories.ranking_repository import RankingRepository
 from app.repositories.user_repository import UserRepository
@@ -39,6 +41,8 @@ async def me(
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> UserProfile:
     ranking = await RankingRepository(session).get_by_user_id(current_user.id)
+    stats_result = await session.exec(select(PlayerStats).where(PlayerStats.user_id == current_user.id))
+    stats = stats_result.first()
     public_user = UserPublic.model_validate(current_user)
     rating = ranking.rating if ranking else 0
     rank = rank_for_rating(rating)
@@ -50,8 +54,8 @@ async def me(
         tier=str(rank["tier"]),
         division=int(rank["division"]),
         rank_label=str(rank["label"]),
-        wins=ranking.wins if ranking else 0,
-        losses=ranking.losses if ranking else 0,
+        wins=stats.total_wins if stats else (ranking.wins if ranking else 0),
+        losses=stats.total_losses if stats else (ranking.losses if ranking else 0),
     )
 
 
