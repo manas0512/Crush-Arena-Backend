@@ -4,6 +4,7 @@ import logging
 import smtplib
 from email.message import EmailMessage
 from html import escape
+from typing import Any
 
 import httpx
 
@@ -40,14 +41,27 @@ class EmailService:
 
     async def send_email(self, to_email: str, subject: str, body: str, html_body: str | None = None) -> None:
         if self.settings.gmail_refresh_token:
-            await self._send_gmail_api_email(to_email, subject, body, html_body)
-            return
+            try:
+                await self._send_gmail_api_email(to_email, subject, body, html_body)
+                return
+            except GmailTokenRefreshError as exc:
+                if not self._is_smtp_configured:
+                    raise
+                logger.warning("Gmail API token refresh failed (%s); falling back to SMTP for %s", exc.reason, to_email)
+            except Exception:
+                if not self._is_smtp_configured:
+                    raise
+                logger.warning("Gmail API email failed; falling back to SMTP for %s", to_email, exc_info=True)
 
-        if not self.settings.smtp_host or not self.settings.smtp_from_email:
+        if not self._is_smtp_configured:
             logger.warning("SMTP is not configured. Email to %s was not sent.\n%s", to_email, body)
             return
 
         await asyncio.to_thread(self._send_email_sync, to_email, subject, body, html_body)
+
+    @property
+    def _is_smtp_configured(self) -> bool:
+        return bool(self.settings.smtp_host and self.settings.smtp_from_email)
 
     def _send_email_sync(self, to_email: str, subject: str, body: str, html_body: str | None = None) -> None:
         message = EmailMessage()
@@ -107,9 +121,30 @@ class EmailService:
                 },
             )
         if response.is_error:
-            logger.error("Gmail token refresh failed: %s", response.text)
-            response.raise_for_status()
+            raise GmailTokenRefreshError(response.status_code, response.text, _gmail_error_reason(response))
         access_token = response.json().get("access_token")
         if not access_token:
             raise RuntimeError("Gmail API did not return an access token")
         return str(access_token)
+
+
+class GmailTokenRefreshError(RuntimeError):
+    def __init__(self, status_code: int, body: str, reason: str) -> None:
+        super().__init__(f"Gmail token refresh failed with status {status_code}: {body}")
+        self.status_code = status_code
+        self.body = body
+        self.reason = reason
+
+
+def _gmail_error_reason(response: httpx.Response) -> str:
+    try:
+        body: dict[str, Any] = response.json()
+    except ValueError:
+        return f"HTTP {response.status_code}"
+    error = body.get("error")
+    description = body.get("error_description")
+    if error and description:
+        return f"{error}: {description}"
+    if error:
+        return str(error)
+    return f"HTTP {response.status_code}"
