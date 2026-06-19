@@ -32,10 +32,26 @@ class MatchHistoryEntry(BaseModel):
     damage_dealt: int = 0
 
 
-@router.get("/recent", response_model=list[MatchHistoryEntry])
+class MatchHistoryStats(BaseModel):
+    wins: int = 0
+    losses: int = 0
+    matches: int = 0
+
+
+class MatchHistoryResponse(BaseModel):
+    matches: list[MatchHistoryEntry]
+    stats: MatchHistoryStats
+
+
+@router.get("/recent", response_model=MatchHistoryResponse)
 async def recent_matches(
     session: Annotated[AsyncSession, Depends(get_session)],
     current_user: Annotated[User, Depends(get_current_user)],
-) -> list[MatchHistoryEntry]:
-    items = await MatchHistoryService(session).recent_for_user(current_user.id)
-    return [MatchHistoryEntry.model_validate(item) for item in items]
+) -> MatchHistoryResponse:
+    service = MatchHistoryService(session)
+    items = await service.recent_for_user(current_user.id)
+    stats = await service.stats_for_user(current_user.id)
+    return MatchHistoryResponse(
+        matches=[MatchHistoryEntry.model_validate(item) for item in items],
+        stats=MatchHistoryStats.model_validate(stats),
+    )

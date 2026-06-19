@@ -7,6 +7,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.game_engine.bot import BOT_USER_ID
 from app.matchmaking.room import Room
 from app.models.match import Match, MatchHistory
+from app.models.ranking import PlayerStats
 from app.models.user import User
 
 
@@ -111,7 +112,7 @@ class MatchHistoryService:
                 )
             )
 
-    async def recent_for_user(self, user_id: UUID, *, limit: int = 50) -> list[dict]:
+    async def recent_for_user(self, user_id: UUID, *, limit: int = 10) -> list[dict]:
         result = await self.session.exec(
             select(Match)
             .where(
@@ -176,6 +177,26 @@ class MatchHistoryService:
                 }
             )
         return items
+
+    async def stats_for_user(self, user_id: UUID) -> dict:
+        stats_result = await self.session.exec(select(PlayerStats).where(PlayerStats.user_id == user_id))
+        stats = stats_result.first()
+        if stats is not None:
+            return {
+                "wins": stats.total_wins,
+                "losses": stats.total_losses,
+                "matches": stats.total_matches,
+            }
+
+        history_result = await self.session.exec(select(MatchHistory).where(MatchHistory.user_id == user_id))
+        history = list(history_result.all())
+        wins = sum(1 for row in history if row.result == "win")
+        losses = sum(1 for row in history if row.result == "loss")
+        return {
+            "wins": wins,
+            "losses": losses,
+            "matches": wins + losses,
+        }
 
     async def _get_history(self, match_id: UUID, user_id: UUID) -> MatchHistory | None:
         result = await self.session.exec(
