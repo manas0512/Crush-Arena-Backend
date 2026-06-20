@@ -13,3 +13,21 @@ services:
         value: "*"
       - key: JWT_SECRET
         generateValue: true
+      - key: ADS_ENABLED
+        value: "false"
+      - key: ADS_TEST_MODE
+        value: "true"
+      - key: ADSENSE_CLIENT_ID
+        value: ""
+      - key: ADSENSE_SLOT_BANNER
+        value: ""
+      - key: ADSENSE_SLOT_SIDEBAR
+        value: ""
+      - key: ADMOB_APP_ID
+        value: ""
+      - key: ADMOB_BANNER_AD_UNIT_ID
+        value: ""
+      - key: ADMOB_INTERSTITIAL_AD_UNIT_ID
+        value: ""
+      - key: ADMOB_REWARDED_AD_UNIT_ID
+        value: ""

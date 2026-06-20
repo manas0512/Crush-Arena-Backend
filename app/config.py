@@ -29,6 +29,15 @@ class Settings(BaseSettings):
     gmail_client_secret: str = ""
     gmail_refresh_token: str = ""
     gmail_from_email: str = ""
+    ads_enabled: bool = False
+    ads_test_mode: bool = True
+    adsense_client_id: str = ""
+    adsense_slot_banner: str = ""
+    adsense_slot_sidebar: str = ""
+    admob_app_id: str = ""
+    admob_banner_ad_unit_id: str = ""
+    admob_interstitial_ad_unit_id: str = ""
+    admob_rewarded_ad_unit_id: str = ""
 
     model_config = SettingsConfigDict(env_file=(".env", "backend/.env"), env_file_encoding="utf-8")
 

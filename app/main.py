@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
-from app.api.routes import auth, friends, health, leaderboard, matches, rewards, users
+from app.api.routes import auth, config, friends, health, leaderboard, matches, rewards, users
 from app.api import campaign
 from app.config import get_settings
 from app.db.base import metadata
@@ -24,6 +24,7 @@ app.add_middleware(
 
 app.include_router(health.router)
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
+app.include_router(config.router, prefix="/api/config", tags=["config"])
 app.include_router(users.router, prefix="/api/users", tags=["users"])
 app.include_router(friends.router, prefix="/api/friends", tags=["friends"])
 app.include_router(leaderboard.router, prefix="/api/leaderboard", tags=["leaderboard"])
