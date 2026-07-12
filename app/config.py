@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     admob_banner_ad_unit_id: str = ""
     admob_interstitial_ad_unit_id: str = ""
     admob_rewarded_ad_unit_id: str = ""
+    latest_app_version: str = "1.0.1"
+    play_store_url: str = ""
 
     model_config = SettingsConfigDict(env_file=(".env", "backend/.env"), env_file_encoding="utf-8")
 

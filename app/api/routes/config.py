@@ -44,3 +44,17 @@ async def get_ads_config() -> AdsConfigResponse:
             rewardedAdUnitId=settings.admob_rewarded_ad_unit_id,
         ),
     )
+
+
+class AppVersionResponse(BaseModel):
+    latestVersion: str
+    playStoreUrl: str
+
+
+@router.get("/app-version", response_model=AppVersionResponse)
+async def get_app_version() -> AppVersionResponse:
+    settings = get_settings()
+    return AppVersionResponse(
+        latestVersion=settings.latest_app_version,
+        playStoreUrl=settings.play_store_url
+    )
